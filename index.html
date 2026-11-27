@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campus Study Tracker - KyU</title>
+<style>
+*{box-sizing:border-box} body{margin:0;font-family:sans-serif;background:linear-gradient(135deg,#6a11cb,#2575fc);color:#222}
+header{background:white;padding:15px;text-align:center;border-radius:0 0 20px 20px}
+header h1{margin:0;color:#6a11cb} #clock{font-weight:bold;color:#2575fc}
+.card{background:white;margin:15px;padding:18px;border-radius:16px;box-shadow:0 4px 15px rgba(0,0,0,.2)}
+input,select,button{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #ddd;font-size:16px}
+button{background:#6a11cb;color:white;border:none;font-weight:bold;cursor:pointer}
+button.green{background:#00b894} .ok{color:green;font-weight:bold} .bad{color:red;font-weight:bold}
+.topic{padding:8px;background:#f1f2f6;border-radius:8px;margin:4px 0;display:flex;justify-content:space-between}
+.done{background:#dfe6e9;text-decoration:line-through}
+</style></head><body>
+<header><h1>🎓 Campus Study Tracker</h1><p>Kirinyaga University (KyU) - For Campus Students</p><div id="clock">Loading time...</div></header>
+
+<div class="card"><h3>1. Your Details</h3>
+<input id="name" placeholder="Your Name e.g. Edwin">
+<input id="courseInput" placeholder="Type your Course e.g. Bachelor of Business Information Technology" oninput="checkCourse()">
+<p id="courseMsg"></p>
+<select id="unitSelect" onchange="loadTopics()"><option>Select Unit First - Choose Course</option></select>
+<select id="topicSelect"><option>Select Topic</option></select>
+<button class="green" onclick="saveDetails()">💾 SAVE MY DETAILS</button>
+<p id="saveMsg"></p></div>
+
+<div class="card"><h3>2. My Saved Units</h3><div id="savedList">No saved yet...</div></div>
+<div class="card"><h3>📊 Progress</h3><p id="progress">0 / 0 Topics Finished</p></div>
+
+<script>
+const API="";
+let COURSES=[];
+async function init(){
+  try{ const r=await fetch(API+"/courses"); COURSES=await r.json(); }catch(e){
+    COURSES=["Bachelor of Business Information Technology","Bachelor of Science in Information Technology","Bachelor of Science in Computer Science","Bachelor of Commerce (B.Com)","Bachelor of Science in Nursing"];
+  }
+  loadSaved();
+}
+function checkCourse(){
+  const val=document.getElementById("courseInput").value.trim();
+  const msg=document.getElementById("courseMsg");
+  if(!val){msg.innerHTML="";return;}
+  const found=COURSES.find(c=>c.toLowerCase()===val.toLowerCase());
+  const partial=COURSES.filter(c=>c.toLowerCase().includes(val.toLowerCase()));
+  if(found){
+    msg.innerHTML="✅ <span class='ok'>Successfully Signed! - "+found+"</span>";
+    loadUnits(found);
+  } else if(partial.length>0){
+    msg.innerHTML="⌨️ Keep typing... Did you mean: <b>"+partial[0]+"</b>";
+  } else {
+    msg.innerHTML="❌ <span class='bad'>Rejected! This is NOT a KyU Course. Try again.</span>";
+  }
+}
+async function loadUnits(course){
+  try{
+    const r=await fetch(API+"/units/"+encodeURIComponent(course)); const units=await r.json();
+    const sel=document.getElementById("unitSelect");
+    sel.innerHTML=units.length?units.map(u=>`<option>${u}</option>`).join(""):`<option>No units mapped yet</option>`;
+    loadTopics();
+  }catch(e){}
+}
+async function loadTopics(){
+  const course=document.getElementById("courseInput").value;
+  const unit=document.getElementById("unitSelect").value;
+  if(!course||!unit) return;
+  try{
+    const r=await fetch(`${API}/topics?course=${encodeURIComponent(course)}&unit=${encodeURIComponent(unit)}`);
+    const topics=await r.json();
+    document.getElementById("topicSelect").innerHTML=topics.map(t=>`<option>${t}</option>`).join("");
+  }catch(e){}
+}
+async function saveDetails(){
+  const data={name:document.getElementById("name").value, course:document.getElementById("courseInput").value, unit:document.getElementById("unitSelect").value, topic:document.getElementById("topicSelect").value};
+  if(!data.name.trim()) return alert("Enter your name!");
+  const courseFound=COURSES.some(c=>c.toLowerCase()===data.course.trim().toLowerCase());
+  if(!courseFound) return alert("Enter a valid KyU course!");
+  if(!data.unit||data.unit==="Select Unit First - Choose Course"||data.unit==="No units mapped yet") return alert("Select a unit!");
+  if(!data.topic||data.topic==="Select Topic") return alert("Select a topic!");
+  try{
+    const r=await fetch(API+"/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    const result=await r.json();
+    if(!r.ok) throw new Error(result.detail||"Could not save");
+    document.getElementById("saveMsg").innerHTML="✅ Saved! Your details are saved.";
+    loadSaved();
+  }catch(e){ document.getElementById("saveMsg").innerHTML="❌ "+e.message; }
+}
+async function loadSaved(){
+  try{
+    const r=await fetch(API+"/saved"); const list=await r.json();
+    const done=list.filter(x=>x.done).length;
+    document.getElementById("progress").innerText=`${done} / ${list.length} Topics Finished`;
+    const container=document.getElementById("savedList");
+    container.replaceChildren();
+    if(!list.length){
+      container.textContent="No saved yet...";
+      return;
+    }
+    list.forEach((s,i)=>{
+      const row=document.createElement("div");
+      row.className="topic"+(s.done?" done":"");
+      const details=document.createElement("span");
+      details.append(document.createTextNode(`${s.name} | ${s.course}`));
+      details.append(document.createElement("br"));
+      const bold=document.createElement("b");
+      bold.textContent=`${s.unit} - ${s.topic}`;
+      details.append(bold);
+      const button=document.createElement("button");
+      button.style.width="auto";
+      button.textContent=s.done?"✅ Done":"Finish";
+      button.onclick=()=>finish(i);
+      row.append(details,button);
+      container.append(row);
+    });
+  }catch(e){document.getElementById("savedList").innerHTML="⚠️ Start backend first!";}
+}
+async function finish(i){ await fetch(API+"/finish/"+i,{method:"POST"}); loadSaved(); }
+function tick(){ document.getElementById("clock").innerText=new Date().toLocaleString("en-KE",{weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+setInterval(tick,1000); tick(); init();
+</script></body></html>
